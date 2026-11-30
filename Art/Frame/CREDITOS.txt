@@ -1,0 +1,8 @@
+Recursos de selección del modo de edición copiados de la instalación local de Plumber 1.9.7 d:
+- EditModeHighlighted.blp
+- EditModeSelected.blp
+
+Plumber: Raenore y Peterodox.
+La integración y el comportamiento de selección se adaptaron de los módulos
+Modules/Shared/BlizzardEditMode.lua y Modules/Shared/SharedEditMode.lua.
+Los recursos se incluyen en Buff Beacon para evitar una dependencia de Plumber.

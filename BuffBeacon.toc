@@ -1,0 +1,18 @@
+## Interface: 16001
+## Title: Buff Beacon
+## Notes: Reminds you of the buffs your class keeps up: missing or expiring buffs as icons in rows you place anywhere, with countdown and sound. Options in Options > AddOns > Buff Beacon, or /bb.
+## Notes-esES: Te recuerda los buffs que mantiene tu clase: iconos de buffs faltantes o por acabarse en filas que colocas donde quieras, con cuenta regresiva y sonido. Opciones en Opciones > AddOns > Buff Beacon, o /bb.
+## Notes-esMX: Te recuerda los buffs que mantiene tu clase: iconos de buffs faltantes o por acabarse en filas que colocas donde quieras, con cuenta regresiva y sonido. Opciones en Opciones > AddOns > Buff Beacon, o /bb.
+## Author: developer-felipe
+## Version: 0.1.0
+## IconTexture: Interface/AddOns/BuffBeacon/icon.png
+## SavedVariables: BuffBeaconDB
+## SavedVariablesPerCharacter: BuffBeaconPersonajeDB
+
+Libs\VPBUI\VPBUI.lua
+Libs\VPBUI\Settings.lua
+Locales.lua
+PerfilesPredefinidos.lua
+Perfiles.lua
+BuffBeacon.lua
+UI.lua

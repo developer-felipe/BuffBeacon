@@ -1,0 +1,11 @@
+package-as: BuffBeacon
+
+ignore:
+  - .github
+  - CONTRIBUTING.md
+  - README_ES.md
+  - .gitignore
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
