@@ -117,6 +117,7 @@ local function Build()
               { type = "slider", key = "expireSeconds", label = L.EXPIRE_SECONDS, min = 5, max = 300, step = 5, fmt = secs, tip = L.EXPIRE_SECONDS_TIP },
             } },
             { title = L.SEC_SOUND, gap = 14, options = {
+              { type = "text", text = L.SOUND_DEFAULTS_NOTE, height = 44 },
               { type = "toggle", key = "expireSound", label = L.EXPIRE_SOUND, tip = L.EXPIRE_SOUND_TIP },
               { type = "dropdown", key = "expireSoundChoice", label = L.SOUND_CHOICE, width = 230, tip = L.SOUND_TEST,
                 options = function()
@@ -124,7 +125,6 @@ local function Build()
                     for i = 1, ns.ALERT_COUNT do list[i] = { value = i, label = L["SND_" .. i] } end
                     return list
                 end,
-                onChange = function(v) ns.PlayAlert(true, v) end,
                 lead = function(parent)
                     return ns.CrearBotonPruebaSonido(parent, function()
                         return ns.db.expireSoundChoice, ns.db.expireRepeat
@@ -165,7 +165,7 @@ local function Build()
     }
 
     ------------------------------------------------------------ preview: a row of icons that follows the options
-    local card, icons, countdown, soundBadge
+    local card, icons, soundBadge
     local preview = {}
     function preview.build(pane)
         card = lib:Surface(pane, "surface", "border")
@@ -250,6 +250,11 @@ local function Build()
         onChange = function() ns.RefreshAll() end,
         reset = { label = L.RESET, onClick = function() ns.ResetDB() end },
     })
+    local seleccionarPagina = win.SelectPage
+    win.SelectPage = function(ventana, ...)
+        ns.StopPreview()
+        return seleccionarPagina(ventana, ...)
+    end
     ns.UIPush = function(key) win:Push(key) end
     ns.UIBack = function() win:Back() end
     ns.RefreshUI = function() if win:IsShown() then win:Refresh() end end

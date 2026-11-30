@@ -1,4 +1,4 @@
-local addonName, ns = ...
+local _, ns = ...
 
 -- Option names are kept short; the longer explanation is the tooltip of each option (*_TIP).
 local EN = {
@@ -68,8 +68,9 @@ local EN = {
     NOTICE_REST = "Hide in cities",
     NOTICE_REST_TIP = "No reminders in cities and inns.",
     NOTICE_POS_TIP = "Position relative to the center of the screen.",
-    EXPIRE_SOUND = "Enable sound alerts",
-    EXPIRE_SOUND_TIP = "Alerts when a buff is missing or about to run out.",
+    EXPIRE_SOUND = "Enable sound by default",
+    EXPIRE_SOUND_TIP = "Used by rows without their own sound setting.",
+    SOUND_DEFAULTS_NOTE = "Each row can override these defaults. Volume is shared across all rows.",
     COUNTDOWN_ON = "Show countdown",
     COUNTDOWN_ON_TIP = "Shows the seconds left on the icon.",
     EXPIRE_SECONDS = "Countdown",
@@ -183,8 +184,9 @@ local ES = {
     NOTICE_REST = "Ocultar en ciudades",
     NOTICE_REST_TIP = "Sin avisos en ciudades y posadas.",
     NOTICE_POS_TIP = "Posición respecto al centro de la pantalla.",
-    EXPIRE_SOUND = "Activar alertas sonoras",
-    EXPIRE_SOUND_TIP = "Avisa cuando falta un buff o está por acabarse.",
+    EXPIRE_SOUND = "Activar sonido por defecto",
+    EXPIRE_SOUND_TIP = "Se usa en las filas que no tengan su propio ajuste de sonido.",
+    SOUND_DEFAULTS_NOTE = "Cada fila puede reemplazar estos valores. El volumen es común a todas.",
     COUNTDOWN_ON = "Mostrar cuenta regresiva",
     COUNTDOWN_ON_TIP = "Muestra los segundos que quedan sobre el icono.",
     EXPIRE_SECONDS = "Cuenta regresiva",

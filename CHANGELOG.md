@@ -2,7 +2,28 @@
 
 All notable changes to this project are documented in this file.
 
-## [0.1.0] - Unreleased
+## [0.1.1] - 11-30-2026
+
+### Added
+
+- Optional movement diagnostics to help investigate row and icon behavior.
+
+### Changed
+
+- Unified Edit Mode controls, compatible with Vanilla Party Buffs.
+- Improved icon animation performance and row editor layout.
+- Clarified default sound settings and individual row overrides.
+- Removed the legacy `/br` and `/buffreminder` commands. Use `/bb` or `/buffbeacon`.
+
+### Fixed
+
+- Invisible or faded icons no longer cast their spell or item when clicked, in or out of combat, and show no tooltip until they render again.
+- Each row now plays a single sound for all its warnings, instead of one per buff.
+- Row sound repetition now updates correctly when its interval changes.
+- Sound previews respect single playback and stop when navigating away from their settings.
+- Selecting a sound no longer starts playback automatically.
+
+## [0.1.0] - 11-30-2026
 
 ### Added
 

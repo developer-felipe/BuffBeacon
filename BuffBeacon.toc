@@ -4,15 +4,17 @@
 ## Notes-esES: Te recuerda los buffs que mantiene tu clase: iconos de buffs faltantes o por acabarse en filas que colocas donde quieras, con cuenta regresiva y sonido. Opciones en Opciones > AddOns > Buff Beacon, o /bb.
 ## Notes-esMX: Te recuerda los buffs que mantiene tu clase: iconos de buffs faltantes o por acabarse en filas que colocas donde quieras, con cuenta regresiva y sonido. Opciones en Opciones > AddOns > Buff Beacon, o /bb.
 ## Author: developer-felipe
-## Version: 0.1.0
+## Version: 0.1.1
 ## IconTexture: Interface/AddOns/BuffBeacon/icon.png
 ## SavedVariables: BuffBeaconDB
 ## SavedVariablesPerCharacter: BuffBeaconPersonajeDB
 
 Libs\VPBUI\VPBUI.lua
 Libs\VPBUI\Settings.lua
+Libs\VPBEditPanel\VPBEditPanel.lua
 Locales.lua
 PerfilesPredefinidos.lua
 Perfiles.lua
+MoveLog.lua
 BuffBeacon.lua
 UI.lua

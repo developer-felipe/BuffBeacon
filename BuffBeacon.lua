@@ -1,5 +1,6 @@
-local addonName, ns = ...
+local _, ns = ...
 local L = ns.L
+local ML = ns.MoveLog   -- the movement log (MoveLog.lua), off unless /bb movelog is on
 
 -- Midnight-era client: aura fields can be "secret" in combat. We never compare or
 -- do math on them; they are only handed to SetTexture / SetText / cooldown APIs.
@@ -169,10 +170,14 @@ local function AlternarPruebaSonido(fuente)
     fuentePrueba = fuente
     local seleccion, intervalo = fuente()
     PlayAlert(true, seleccion)
-    temporizadorPrueba = C_Timer.NewTicker(math.max(1, intervalo and intervalo > 0 and intervalo or 2), function()
-        local sonido = fuente()
-        PlayAlert(true, sonido)
-    end)
+    if intervalo and intervalo > 0 then
+        temporizadorPrueba = C_Timer.NewTicker(math.max(1, intervalo), function()
+            local sonido = fuente()
+            PlayAlert(true, sonido)
+        end)
+    else
+        temporizadorPrueba = C_Timer.NewTimer(2, StopPreview)
+    end
     for origen, actualizar in pairs(oyentesPrueba) do actualizar(origen == fuente) end
 end
 
@@ -269,44 +274,6 @@ end
 local function pct(v) return string.format("%g%%", v) end
 local function plain(v) return string.format("%g", v) end
 local function secs(v) return string.format("%g s", v) end
-
--- Select box with the game's own dropdown: the button shows the selection in gold and
--- the menu is the radio list Blizzard uses in its settings.
-local function NewChoice(parent, label, key, count, nameOf, onChange, dropX, fuente)
-    local function Datos() return fuente and fuente() or db end
-    local f = CreateFrame("Frame", nil, parent)
-    local ancho = fuente and parent:GetWidth() or 440
-    local inicioControl = dropX or (fuente and 190 or 140)
-    f:SetSize(ancho, 32)
-    f.label = f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    f.label:SetPoint("LEFT", 4, 0)
-    f.label:SetWidth(fuente and 176 or 120)
-    f.label:SetJustifyH("LEFT")
-    f.label:SetText(label)
-    local dd = CreateFrame("DropdownButton", nil, f, "WowStyle1DropdownTemplate")
-    dd:SetWidth(fuente and ancho - inicioControl - 10 or 190)
-    dd:SetPoint("LEFT", f, "LEFT", inicioControl, 0)
-    dd:SetupMenu(function(_, root)
-        if root.SetScrollMode then root:SetScrollMode(20 * 12) end
-        for i = 1, count do
-            root:CreateRadio(nameOf(i),
-                function() return (Datos()[key] or db[key] or 1) == i end,
-                function()
-                    Datos()[key] = i
-                    if onChange then onChange() end
-                end)
-        end
-    end)
-    f.refresh = function()
-        if fuente then
-            f:SetWidth(parent:GetWidth())
-            dd:SetWidth(parent:GetWidth() - inicioControl - 10)
-        end
-        if dd.GenerateMenu then pcall(dd.GenerateMenu, dd) end
-    end
-    controls[#controls + 1] = f
-    return f
-end
 
 local ROW_PAD, BAND_W, HEADER_H = 2, 540, 34
 
@@ -999,8 +966,24 @@ local function ObtenerFilaVisual(datos)
 end
 
 local icons = {}
+local ultimaFirmaDraw   -- what the last Draw showed, for the movement log
+function Notice.IconList() return icons end
 local iconosPorClave = {}
 local SincronizarClic
+-- An icon the player cannot see (hidden, faded out, or under a hidden parent) must not react to clicks
+local function IconoVisible(icono)
+    local alfa = icono.GetEffectiveAlpha and icono:GetEffectiveAlpha() or icono:GetAlpha()
+    return icono:IsVisible() and alfa > 0.01 and not Notice.ModoDistribucion() and not icono.cancelarClic
+end
+-- The secure button cannot be hidden or disabled in combat, so a plain frame over it swallows the clicks and
+-- tooltips while the icon is invisible. Plain frames can change at any time, including in combat.
+local function ActualizarBloqueo(icono)
+    local bloqueo = icono.bloqueo
+    if not bloqueo then return end
+    local visible = IconoVisible(icono)
+    if visible ~= bloqueo:IsShown() then return end   -- already in the right state
+    if visible then bloqueo:Hide() else bloqueo:Show() end
+end
 local transicionesActivas = 0
 local centrarPendiente = false
 local function DesvanecerIcono(clave)
@@ -1108,8 +1091,14 @@ local function Icon(i)
         if Notice.FinalizarArrastreIcono then Notice.FinalizarArrastreIcono() end
     end)
     cast:SetHighlightTexture("Interface/Buttons/ButtonHilight-Square", "ADD")
+    -- starts blocking: the icon is invisible until the first sync says otherwise
+    local bloqueo = CreateFrame("Frame", nil, cast)
+    bloqueo:SetAllPoints(cast)
+    bloqueo:SetFrameLevel(cast:GetFrameLevel() + 3)
+    bloqueo:EnableMouse(true)
+    f.bloqueo = bloqueo
     local function MostrarTooltip(self)
-        if f:IsVisible() and f:GetAlpha() > 0 and (f.tipId or f.tipItem) and f.tooltipHabilitado then
+        if IconoVisible(f) and (f.tipId or f.tipItem) and f.tooltipHabilitado then
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             if f.tipItem then
                 pcall(GameTooltip.SetItemByID, GameTooltip, f.tipItem)
@@ -1171,8 +1160,9 @@ end
 
 SincronizarClic = function(icono)
     local boton = icono.cast
-    local visible = icono:IsVisible() and icono:GetAlpha() > 0 and not Notice.ModoDistribucion() and not icono.cancelarClic
+    local visible = IconoVisible(icono)
     boton:SetAlpha(visible and 1 or 0)
+    ActualizarBloqueo(icono)
     if InCombatLockdown() or icono.arrastrando then return end
     if not icono.registro or Notice.ModoDistribucion() or icono.cancelarClic then
         if icono.clicRegistrado then
@@ -1198,10 +1188,12 @@ SincronizarClic = function(icono)
     local margen = (icono.margenClic or 0) * escala
     boton:SetSize(icono:GetWidth() * escala, icono:GetHeight() * escala)
     boton:SetHitRectInsets(-margen, -margen, -margen, -margen)
+    if icono.bloqueo then icono.bloqueo:SetHitRectInsets(-margen, -margen, -margen, -margen) end
     boton:ClearAllPoints()
     boton:SetPoint("CENTER", UIParent, "CENTER", x - centroX, y - centroY)
     boton:SetFrameStrata(icono:GetFrameStrata())
     boton:SetFrameLevel(icono:GetFrameLevel() + 5)
+    if icono.bloqueo then icono.bloqueo:SetFrameLevel(boton:GetFrameLevel() + 3) end
     boton:EnableMouse(not ns.noticeUnlocked)
     local ocultarEn = Notice.Opcion(icono.registro, "ocultarEn") or 1
     local regla = visible and "show" or "[combat] show; hide"
@@ -1284,6 +1276,7 @@ end
 
 local distribucionAnterior = false
 local function Draw(shows)
+    if ML.active then ML.Count("draw") end
     PrepararAcciones(shows)
     local modoDistribucion = Notice.ModoDistribucion()
     local cambioModo = modoDistribucion ~= distribucionAnterior
@@ -1302,6 +1295,15 @@ local function Draw(shows)
         if a.fila ~= b.fila then return a.fila < b.fila end
         return a.posicion < b.posicion
     end)
+    if ML.active then
+        local keys = {}
+        for _, aviso in ipairs(shows) do keys[#keys + 1] = tostring(aviso.clave or aviso.tipId) end
+        local firma = table.concat(keys, ",")
+        if firma ~= ultimaFirmaDraw then
+            ultimaFirmaDraw = firma
+            ML.Note("visible now: " .. #keys .. " [" .. firma .. "]")
+        end
+    end
     local grupos, indices, configuradas = {}, {}, {}
     for _, fila in ipairs(filas) do grupos[fila.id] = {} configuradas[fila.id] = true end
     for _, aviso in ipairs(shows) do
@@ -1412,10 +1414,13 @@ local function Draw(shows)
             local vertical = distribucion.fila.orientacion == "vertical"
             local destinoX = vertical and 0 or (distribucion.indice - 1) * (size + gap)
             local destinoY = vertical and -(distribucion.indice - 1) * (size + gap) or 0
+            ML.Tag(f, "draw")
             f:SetPoint("TOPLEFT", fila, "TOPLEFT", destinoX, destinoY)
             if InCombatLockdown() and f.posicionReservada then
                 local escala = UIParent:GetEffectiveScale() / f:GetEffectiveScale()
                 local centroX, centroY = UIParent:GetCenter()
+                if ML.active then ML.Count("reserved-pos") end
+                ML.Tag(f, "draw-reserved")
                 f:ClearAllPoints()
                 f:SetPoint("CENTER", UIParent, "CENTER", (f.posicionReservada.x - centroX) * escala,
                     (f.posicionReservada.y - centroY) * escala)
@@ -1424,6 +1429,11 @@ local function Draw(shows)
                 if x and y then
                     f.desplazamiento = { inicio = GetTime(), x = destinoX, y = destinoY,
                         deltaX = anterior.x - x, deltaY = anterior.y - y, fila = fila }
+                    if ML.active then
+                        ML.Count("slide-start")
+                        ML.Note(("%s slide start: moves %.1f,%.1f to its place"):format(tostring(f.clave or f.identidad), anterior.x - x, anterior.y - y))
+                    end
+                    ML.Tag(f, "draw")
                     f:ClearAllPoints()
                     f:SetPoint("TOPLEFT", fila, "TOPLEFT", destinoX + anterior.x - x, destinoY + anterior.y - y)
                 end
@@ -1497,15 +1507,18 @@ end
 -- All missing-buff icons blink together: one clock drives every icon, slowly
 local animador = CreateFrame("Frame", nil, UIParent)
 animador:SetScript("OnUpdate", function()
-    -- opacity swings between the chosen minimum (noticeMinAlpha) and 1
+    -- opacity swings between the chosen minimum (noticeMinAlpha) and 1; the clock is read and the wave computed once
+    local now = GetTime()
+    local wave = 0.5 + 0.5 * math.cos(now * 2 * math.pi / BLINK_PERIOD)
     for _, f in ipairs(icons) do
         local low = math.max(0.05, math.min(1, (f.opacidadMinima or db.noticeMinAlpha or 40) / 100))
-        local a = low + (1 - low) * (0.5 + 0.5 * math.cos(GetTime() * 2 * math.pi / BLINK_PERIOD))
+        local a = low + (1 - low) * wave
         local actualizarClic = false
         local movimiento = f.desplazamiento
         if movimiento then
-            local progreso = math.min(1, (GetTime() - movimiento.inicio) / 0.25)
+            local progreso = math.min(1, (now - movimiento.inicio) / 0.25)
             local restante = (1 - progreso) ^ 3
+            ML.Tag(f, "slide")
             f:ClearAllPoints()
             f:SetPoint("TOPLEFT", movimiento.fila, "TOPLEFT", movimiento.x + movimiento.deltaX * restante,
                 movimiento.y + movimiento.deltaY * restante)
@@ -1513,10 +1526,10 @@ animador:SetScript("OnUpdate", function()
             actualizarClic = true
         end
         if f.blink or f.inicioAparicion then
-            ActualizarOpacidad(f, GetTime(), a)
+            ActualizarOpacidad(f, now, a)
             actualizarClic = true
         end
-        if actualizarClic then SincronizarClic(f) end
+        if actualizarClic then SincronizarClic(f) else ActualizarBloqueo(f) end
     end
 end)
 
@@ -1532,19 +1545,66 @@ local function QuietHere(clave)
     return false
 end
 
+-- The sound of the warnings belongs to the ROW: every buff that warns only reports to its row during a pass, and the row plays
+-- ONE sound for all of them (see ProcesarSonidosFilas).
+local avisosFila = {}   -- [row id] = { activos = { [key] = cycle }, nextSound, ultimoSonido, intervaloAviso }
+local reunidos = {}     -- [row id] = { [key] = cycle, clave = the first key of the row that warns } while a pass runs
+
 local function ActualizarAvisoBuff(clave, estado, ahora, tipo)
-    if not tipo or not Notice.Opcion(clave, "expireSound") or QuietHere(clave) then
-        estado.warnedFor, estado.nextSound = nil, nil
-        return
+    if not tipo or not Notice.Opcion(clave, "expireSound") or QuietHere(clave) then return end
+    local fila = Notice.FilaDelIcono(clave)
+    local grupo = reunidos[fila.id]
+    if not grupo then
+        grupo = { clave = clave }
+        reunidos[fila.id] = grupo
     end
-    local ciclo = tipo == "missing" and "missing" or estado.exp
-    if estado.warnedFor ~= ciclo then
-        estado.warnedFor, estado.nextSound = ciclo, 0
+    grupo[clave] = tipo == "missing" and "missing" or tostring(estado.exp)
+end
+
+-- one sound per row: when a buff of the row starts to warn, and again every repeat interval while any of them still does
+local function ProcesarSonidosFilas(ahora)
+    for id in pairs(avisosFila) do
+        if not reunidos[id] then avisosFila[id] = nil end   -- nothing warns in that row any more
     end
-    if ahora < (estado.nextSound or 0) then return end
+    for id, grupo in pairs(reunidos) do
+        local fila = avisosFila[id]
+        if not fila then
+            fila = { activos = {} }
+            avisosFila[id] = fila
+        end
+        local activos, nuevo = {}, false
+        for clave, ciclo in pairs(grupo) do
+            if clave ~= "clave" then
+                activos[clave] = ciclo
+                if fila.activos[clave] ~= ciclo then nuevo = true end   -- a buff that starts to warn (or a new cycle of it)
+            end
+        end
+        fila.activos = activos
+        local clave = grupo.clave
+        local intervalo = Notice.Opcion(clave, "expireRepeat") or 0
+        if nuevo then fila.ultimoSonido, fila.intervaloAviso = nil, nil end   -- it plays now, once for all the new ones
+        if fila.intervaloAviso ~= intervalo then
+            fila.intervaloAviso = intervalo
+            fila.nextSound = not fila.ultimoSonido and ahora
+                or (intervalo > 0 and fila.ultimoSonido + intervalo or math.huge)
+        end
+        if ahora >= (fila.nextSound or 0) then
+            ns.PlayAlert(true, Notice.Opcion(clave, "expireSoundChoice"))
+            fila.ultimoSonido = ahora
+            fila.nextSound = intervalo > 0 and ahora + intervalo or math.huge
+        end
+    end
+    wipe(reunidos)
+end
+
+-- the "ready again" sound of an item or ability: never twice at the same time in the same row
+local ultimoListoPorFila = {}
+local function SonarListoFila(clave)
+    local fila = Notice.FilaDelIcono(clave)
+    local ahora = GetTime()
+    if ultimoListoPorFila[fila.id] and ahora - ultimoListoPorFila[fila.id] < 1 then return end
+    ultimoListoPorFila[fila.id] = ahora
     ns.PlayAlert(true, Notice.Opcion(clave, "expireSoundChoice"))
-    local intervalo = Notice.Opcion(clave, "expireRepeat") or 0
-    estado.nextSound = intervalo > 0 and ahora + intervalo or math.huge
 end
 
 local function ActualizarEfecto(entrada, estado, ahora)
@@ -1614,7 +1674,7 @@ local function ActualizarReutilizacion(entrada, estado, ahora, utilizable, efect
     end
     if restante == 0 and not efectoVisible then
         if estado.avisoPendiente and Notice.Opcion(entrada.key, "expireSound") and not QuietHere(entrada.key) then
-            ns.PlayAlert(true, Notice.Opcion(entrada.key, "expireSoundChoice"))
+            SonarListoFila(entrada.key)
         end
         estado.avisoPendiente = false
         estado.usoConfirmado = nil
@@ -1649,6 +1709,7 @@ end
 
 function Notice.Refresh()
     if not db then return end
+    if ML.active then ML.Count("refresh") end
     if ns.editorWoWActivo and not ns.editorWoWMostrar then Draw({}) return end
     if Notice.ModoDistribucion() and not ns.testMode then
         local vistaPrevia = {}
@@ -1742,6 +1803,7 @@ function Notice.Refresh()
         end
         end
     end
+    ProcesarSonidosFilas(now)
     local visibles = {}
     for _, aviso in ipairs(shows) do if not QuietHere(aviso.clave) then visibles[#visibles + 1] = aviso end end
     Draw(visibles)
@@ -1860,9 +1922,6 @@ local lib = _G.VPBUI
 local config = { editorFilas = {}, cells = {}, plus = {}, catalogo = {} }   -- state shared with the rows page
 local IniciarArrastreIcono, FinalizarArrastreIcono
 local CELL, CELL_GAP = 38, 6
-local ANCHO_VENTANA = 620
-local anchoContenido = ANCHO_VENTANA - 44
-local anchoEditor = anchoContenido - 24
 local FALLBACK = "Interface/Icons/INV_Misc_QuestionMark"
 
 local function Tables()
@@ -1875,11 +1934,6 @@ local function Changed()
     Notice.Rebuild()
     Notice.Refresh()
     Notice.RefreshConfig()
-end
-
-local function SetFrameTitle(f, text)
-    if f.SetTitle then f:SetTitle(text)
-    elseif f.TitleText then f.TitleText:SetText(text) end
 end
 
 local function ItemIcon(id)
@@ -2632,11 +2686,6 @@ local function RowOptionDefs(editor)
                 return ns.CrearBotonPruebaSonido(padre, function()
                     return Fila().expireSoundChoice or db.expireSoundChoice, Fila().expireRepeat or db.expireRepeat
                 end)
-            end,
-            onChange = function(valor)
-                local habilitado = Fila().expireSound
-                if habilitado == nil then habilitado = db.expireSound end
-                if habilitado then ns.PlayAlert(true, valor) end
             end },
     }
 end
@@ -2702,7 +2751,7 @@ local function Editor(datos)
     e.reducir:SetPoint("RIGHT", e.ampliar, "LEFT", -6, 0)
     e.ajustes = Boton("", "normal", 30, 30, function() e.abierto = not e.abierto end)
     e.ajustes:SetIcon("Gear", 15)
-    e.ajustes:SetPoint("RIGHT", e.reducir, "LEFT", -6, 0)
+    e.ajustes:SetPoint("TOP", e.quitar, "BOTTOM", 0, -6)   -- under the X
     e.ajustes:HookScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(L.ROW_SETTINGS, 1, 1, 1)
@@ -2744,7 +2793,8 @@ local function DrawEditors(F, width, y)
         e.titulo:SetLabel(L.ROW .. " " .. datos.id)
         e.orientacion:SetLabel(datos.orientacion == "vertical" and L.VERTICAL or L.HORIZONTAL)
         e.quitar:SetEnabled(datos.id ~= filas[1].id)
-        local columnas = math.max(1, math.floor((width - 28 + CELL_GAP) / (CELL + CELL_GAP)))
+        -- the right band (the gear sits under the X) stays free of slots
+        local columnas = math.max(1, math.floor((width - 28 - 40 + CELL_GAP) / (CELL + CELL_GAP)))
         for indice = 1, datos.capacidad do
             local slot = e.slots[indice]
             if not slot then
@@ -2893,103 +2943,47 @@ end
 end
 
 ---------------------------------------------------------------- modo de edición de WoW
--- Integración adaptada de Plumber: Modules/Shared/BlizzardEditMode.lua.
+-- In WoW's Edit Mode a check box shows or hides the icons rows so they can be moved. The box lives in the panel shared
+-- with the other addons of the same author (Libs/VPBEditPanel): one panel with a row for each one installed, or a panel
+-- of its own when it is alone. Here the addon only says what its row does.
 do
 local Notice = ns.Notice
-local panelEditor, movimientoAnterior, registrado
+local movimientoAnterior, registrado
 
 function Notice.RefrescarCasillaEditor()
-    if panelEditor then panelEditor.Checkbox.refresh() end
+    if VPBEditPanel then VPBEditPanel:Refresh("BuffBeacon") end
 end
 
 local function AplicarVistaEditor(mostrar)
     if ns.editorWoWMostrar ~= mostrar or ns.noticeUnlocked ~= mostrar then Notice.SetUnlocked(mostrar, false) end
 end
 
-local function UbicarPanelEditor()
-    local propietario = panelEditor.owner
-    local visible = propietario and propietario:IsShown()
-    if EditModeManagerExpandedFrame and EditModeManagerExpandedFrame:IsShown() then
-        local ancla = EditModeExpandedWarningFrame
-        if not ancla or not ancla:IsShown() then ancla = EditModeManagerExpandedFrame end
-        panelEditor:ClearAllPoints()
-        panelEditor:SetPoint("TOPLEFT", ancla, "BOTTOMLEFT", 0, -4)
-        visible = true
-    elseif visible then
-        local x, y = propietario:GetRight(), propietario:GetTop()
-        if not x or not y then return end
-        x, y = x - 16, y - 104
-        -- Comparte la disposición lateral sin solaparse con Plumber u otros addons.
-        for _, otro in ipairs({ UIParent:GetChildren() }) do
-            if otro ~= panelEditor and not otro:IsForbidden() and otro.owner == propietario and otro.Checkbox and otro:IsShown() then
-                local izquierda, inferior = otro:GetLeft(), otro:GetBottom()
-                if izquierda and inferior and math.abs(izquierda - x) < 32 then y = math.min(y, inferior - 4) end
-            end
-        end
-        panelEditor:ClearAllPoints()
-        panelEditor:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
-    else
-        panelEditor:ClearAllPoints()
-        panelEditor:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", 0, -8)
-    end
-    AplicarVistaEditor(visible and db.mostrarEnEditor ~= false or false)
-end
-
-local function CrearPanelEditor(propietario)
-    panelEditor = CreateFrame("Frame", "BuffBeaconEditMode", UIParent)
-    panelEditor:Hide()
-    panelEditor.owner = propietario
-    panelEditor:SetFrameStrata("DIALOG")
-    panelEditor:SetFrameLevel(propietario:GetFrameLevel() + 2)
-    local borde = CreateFrame("Frame", nil, panelEditor, "DialogBorderTranslucentTemplate")
-    borde:SetAllPoints(panelEditor)
-    local casilla = NewCheck(panelEditor, "Buff Beacon", function() return db.mostrarEnEditor ~= false end,
-        function(valor)
-            db.mostrarEnEditor = valor
-            UbicarPanelEditor()
-        end, L.EDIT_MODE_TIP)
-    casilla:SetSize(32, 32)
-    casilla:SetPoint("LEFT", panelEditor, "LEFT", 16, 0)
-    local anchoTexto = casilla.text:GetStringWidth()
-    casilla:SetHitRectInsets(0, -anchoTexto - 4, 0, 0)
-    panelEditor:SetSize(math.ceil(anchoTexto + 80), 64)
-    panelEditor.Checkbox = casilla
-    panelEditor:SetScript("OnUpdate", function(self, transcurrido)
-        self.tiempo = (self.tiempo or 0) + transcurrido
-        if self.tiempo < 0.25 then return end
-        self.tiempo = 0
-        UbicarPanelEditor()
-    end)
-end
-
 local function EntrarEditor()
-    if not db or ns.editorWoWActivo or InCombatLockdown() or not EditModeManagerFrame then return end
+    if not db or ns.editorWoWActivo or InCombatLockdown() then return end
     movimientoAnterior = ns.noticeUnlocked and true or false
     ns.editorWoWActivo = true
     if Notice.CancelarArrastre then Notice.CancelarArrastre() end
-    if not panelEditor then CrearPanelEditor(EditModeManagerFrame) end
-    Notice.RefrescarCasillaEditor()
-    panelEditor:Show()
-    UbicarPanelEditor()
     if ns.RefrescarDistribucionParty then ns.RefrescarDistribucionParty() end
 end
 
 local function SalirEditor()
     if not ns.editorWoWActivo then return end
     ns.editorWoWActivo, ns.editorWoWMostrar = nil, nil
-    if panelEditor then panelEditor:Hide() end
     Notice.SetUnlocked(movimientoAnterior or false)
     movimientoAnterior = nil
     if ns.RefrescarDistribucionParty then ns.RefrescarDistribucionParty() end
 end
 
 function Notice.InicializarModoEdicion()
-    if not registrado and EventRegistry and EventRegistry.RegisterCallback then
-        EventRegistry:RegisterCallback("EditMode.Enter", EntrarEditor, Notice)
-        EventRegistry:RegisterCallback("EditMode.Exit", SalirEditor, Notice)
-        registrado = true
-    end
-    if EditModeManagerFrame and EditModeManagerFrame.IsEditModeActive and EditModeManagerFrame:IsEditModeActive() then EntrarEditor() end
+    if registrado or not VPBEditPanel then return end
+    registrado = true
+    VPBEditPanel:Register("BuffBeacon", {
+        title = "Buff Beacon", tip = L.EDIT_MODE_TIP, order = 1,
+        get = function() return db.mostrarEnEditor ~= false end,
+        set = function(valor) db.mostrarEnEditor = valor end,
+        apply = AplicarVistaEditor,
+        onEnter = EntrarEditor, onExit = SalirEditor,
+    })
 end
 end
 
@@ -3248,6 +3242,7 @@ events:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 events:RegisterEvent("SPELLS_CHANGED")
 events:RegisterUnitEvent("UNIT_AURA", "player")
 events:SetScript("OnEvent", function(_, event)
+    if ML.active then ML.Count("event:" .. tostring(event)) end
     if event == "PLAYER_LOGIN" then
         Init()
     elseif not db then
@@ -3266,14 +3261,26 @@ end)
 
 SLASH_BUFFBEACON1 = "/bb"
 SLASH_BUFFBEACON2 = "/buffbeacon"
-SLASH_BUFFBEACON3 = "/br"
-SLASH_BUFFBEACON4 = "/buffreminder"
 SlashCmdList.BUFFBEACON = function(msg)
     if not db then return end
     msg = (msg or ""):lower():match("^%s*(.-)%s*$")
     local prefix = "|cff33ff99Buff Beacon|r: "
     if msg == "diag" or msg == "notice" then
         if ns.Notice then ns.Notice.Diagnose() end
+    elseif msg:match("^movelog") then
+        local arg = msg:match("^movelog%s*(.-)$")
+        if arg == "" then
+            if ML.active then ML.Off() else ML.On() end
+            print(prefix .. "movement log " .. (ML.active and "on" or "off"))
+        elseif arg == "chat" then
+            print(prefix .. "movement log in the chat: " .. (ML.ToggleEcho() and "on" or "off"))
+        elseif arg:match("^show") then
+            ML.Show(tonumber(arg:match("show%s*(%d+)")) or 30)
+        elseif arg == "stats" then
+            ML.Stats()
+        elseif arg == "clear" then
+            ML.Clear()
+        end
     elseif msg == "test" then
         ns.SetTest(not ns.testMode)
         for _, c in ipairs(controls) do c.refresh() end

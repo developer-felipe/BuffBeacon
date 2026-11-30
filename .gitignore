@@ -8,3 +8,5 @@ desktop.ini
 # Empaquetado local
 *.zip
 dist/
+# Herramientas locales
+node_modules/

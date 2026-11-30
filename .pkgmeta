@@ -4,6 +4,7 @@ ignore:
   - .github
   - CONTRIBUTING.md
   - README_ES.md
+  - tools
   - .gitignore
 
 manual-changelog:

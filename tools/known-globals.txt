@@ -1,0 +1,5 @@
+BuffBeaconDB BuffBeaconPersonajeDB BuffReminderDB BuffReminderPersonajeDB
+SLASH_BUFFBEACON1 SLASH_BUFFBEACON2
+C_Container C_Cursor C_Secrets ClearCursor GetCursorInfo GetCursorPosition GetInventoryItemID GetRealmName IsResting LoadAddOn
+MenuUtil NUM_BAG_SLOTS RACIAL RegisterStateDriver UNKNOWNOBJECT UnitAffectingCombat UnitClass UnitIsDeadOrGhost UnitLevel UnregisterStateDriver
+VPBEditPanel
