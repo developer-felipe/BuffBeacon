@@ -12,7 +12,7 @@ local DEFAULTS = {
     mostrarEnEditor = true,
     noticeHideRested = true, -- not in cities and inns
     noticeSize  = 30,
-    noticeMinAlpha = 40,  -- minimum opacity of the blink; 100 keeps the icon solid
+    noticeAlpha = 100,    -- opacity of the whole row (its bar of icons, items and spells); 100 = solid
     noticeTooltip = false, -- show the spell tooltip when hovering a missing-buff icon
     noticeGap   = 8,      -- space between the icons
     noticeX     = 0,
@@ -308,7 +308,12 @@ local SEPARACION_ASA_FILA = 3
 
 -- Buffs each class keeps up. ids: spell ids (knowing any of them means you can cast it,
 -- and any of their buffs counts as "up"); ranks: other ranks' ids, in case the game only
--- lists your highest rank as known.
+-- lists your highest rank as known (without them the other ranks are still found by name).
+-- auras: buffs that a spell of ids leaves under another name (Demonic Sacrifice).
+-- opcional: a buff you keep up only sometimes. It is listed under the class buffs but warns only once
+-- you put it in a row (db.noticeHidden[key] == false). situacion: it only shows, and sounds, where it
+-- matters: "agua" underwater, "nadando" while swimming (see EnSituacion).
+-- Spell ids checked on Wowhead Classic.
 local CLASS_BUFFS = {
     WARRIOR = {
         { key = "shout", soloPersonal = true, ids = { 6673 }, ranks = { 5242, 6192, 11549, 11550, 11551, 25289 } },
@@ -316,24 +321,44 @@ local CLASS_BUFFS = {
     MAGE = {
         { key = "intellect", ids = { 1459, 23028 }, ranks = { 1460, 1461, 10156, 10157 } },
         { key = "armor", soloPersonal = true, ids = { 168, 7302, 6117 }, ranks = { 7300, 7301, 7320, 10219, 10220, 22782, 22783 } },
+        -- Amplify Magic and Dampen Magic: only one of them can be on a target (Dampen, the usual one, is cast)
+        { key = "magic", opcional = true, ids = { 1008, 604 } },
     },
     PRIEST = {
         { key = "fortitude", ids = { 1243, 21562 }, ranks = { 1244, 1245, 2791, 10937, 10938, 21564 } },
         { key = "innerfire", soloPersonal = true, ids = { 588 }, ranks = { 7128, 602, 1006, 10951, 10952 } },
         { key = "spirit", ids = { 14752, 27681 }, ranks = { 14818, 14819, 27841 } },
+        { key = "shadowform", soloPersonal = true, ids = { 15473 } },
+        { key = "shadowguard", soloPersonal = true, ids = { 18137 } },   -- troll
+        { key = "weakness", soloPersonal = true, ids = { 2652 } },       -- undead
+        { key = "shadowprot", opcional = true, ids = { 976, 27683 } },
+        { key = "fearward", opcional = true, ids = { 6346 } },
     },
     DRUID = {
         { key = "wild", ids = { 1126, 21849 }, ranks = { 5232, 6756, 5234, 8907, 9884, 9885, 21850 } },
         { key = "omen", soloPersonal = true, ids = { 16864 } },
+        { key = "thorns", ids = { 467 } },
+        { key = "grasp", opcional = true, soloPersonal = true, ids = { 16689 } },
     },
     PALADIN = {
         { key = "blessing", ids = { 19740, 19742, 20217, 1038, 19977, 20911, 25782, 25894, 25898, 25895, 25890, 25899 } },
+        -- Retribution, Concentration, Shadow, Frost and Fire Resistance, Sanctity, Devotion: one at a time.
+        -- Devotion goes last: the last known id is the one the icon shows and casts, and every paladin has it
+        { key = "aura", soloPersonal = true, ids = { 7294, 19746, 19876, 19888, 19891, 20218, 465 } },
+        { key = "fury", opcional = true, soloPersonal = true, ids = { 25780 } },
     },
     WARLOCK = {
         { key = "armor", soloPersonal = true, ids = { 687, 706, 28176 }, ranks = { 696, 1086, 11733, 11734, 11735, 28189 } },
+        { key = "soullink", soloPersonal = true, ids = { 19028 } },
+        { key = "breath", situacion = "agua", ids = { 5697 } },
+        { key = "detect", opcional = true, ids = { 132, 2970, 11743 } },
+        -- Touch of Shadow, Burning Wish, Fel Stamina, Fel Energy
+        { key = "sacrifice", opcional = true, soloPersonal = true, ids = { 18788 }, auras = { 18789, 18790, 18791, 18792 } },
     },
     SHAMAN = {
         { key = "shield", soloPersonal = true, ids = { 324 }, ranks = { 325, 905, 945, 8134, 10431, 10432 } },
+        { key = "waterbreath", situacion = "agua", ids = { 131 } },
+        { key = "waterwalk", situacion = "nadando", ids = { 546 } },
     },
     HUNTER = {
         { key = "aspect", soloPersonal = true, ids = { 13165, 13163, 5118, 13159, 20043, 13161 } },
@@ -393,6 +418,33 @@ local state = {}     -- [key] = { exp = expiry time | math.huge | 0 (missing) | 
 
 local classList = {}  -- every class buff the character knows (shown or not), for the settings window
 local ReadBuff
+
+-- db.noticeHidden[key]: true = hidden, false = shown, nil = as it comes (an optional buff comes hidden)
+function Notice.BuffOculto(e)
+    local valor = db.noticeHidden and db.noticeHidden[e.key]
+    if e.opcional then return valor ~= false end
+    return valor == true
+end
+
+function Notice.OcultarBuff(e, oculto)
+    if not db.noticeHidden then return end
+    if oculto then
+        db.noticeHidden[e.key] = (not e.opcional) or nil
+    else
+        if e.opcional then db.noticeHidden[e.key] = false else db.noticeHidden[e.key] = nil end
+    end
+end
+
+-- Where a situational buff matters. Read by the refresh every half second, as the game has no event for it.
+local function EnSituacion(situacion)
+    if situacion == "agua" then
+        if IsSubmerged then return IsSubmerged() and true or false end
+        return IsSwimming and IsSwimming() and true or false
+    elseif situacion == "nadando" then
+        return IsSwimming and IsSwimming() and true or false
+    end
+    return true
+end
 
 -- Can the game hide aura details right now? Not only InCombatLockdown(): the client starts hiding them
 -- as soon as combat starts (and in some instances all the time), and an empty answer then does NOT mean
@@ -457,6 +509,7 @@ local function CustomEntry(c)
                 for _, identificador in ipairs(lista) do
                     if identificador == c.id then
                         entrada.ids, entrada.ranks, entrada.soloPersonal = familia.ids, familia.ranks, familia.soloPersonal
+                        entrada.auras, entrada.situacion = familia.auras, familia.situacion
                         return entrada
                     end
                 end
@@ -476,7 +529,7 @@ function Notice.Rebuild()
         if known then
             e.names = {}
             local nombresRegistrados = {}
-            for _, lista in ipairs({ e.ids, e.ranks or {} }) do
+            for _, lista in ipairs({ e.ids, e.ranks or {}, e.auras or {} }) do
                 for _, identificador in ipairs(lista) do
                     local nombre = SpellName(identificador)
                     if nombre and not nombresRegistrados[nombre] then
@@ -496,8 +549,8 @@ function Notice.Rebuild()
             e.label = SpellName(top) or SpellName(known) or e.names[1] or ""
             if #e.names > 0 then
                 classList[#classList + 1] = e
-                -- (advanced settings only) a class buff can be hidden
-                if not (advanced and db.noticeHidden and db.noticeHidden[e.key]) then
+                -- (advanced settings only) a class buff can be hidden; an optional one is hidden until put in a row
+                if not (e.opcional and not advanced) and not (advanced and Notice.BuffOculto(e)) then
                     entries[#entries + 1] = e
                     state[e.key] = state[e.key] or {}
                 end
@@ -570,6 +623,12 @@ function Notice.EstiloFila(fila)
     local espacio = db.noticeAdvanced and fila.noticeGap or nil
     return math.max(16, math.min(96, tamano or db.noticeSize or 44)),
         math.max(4, math.min(40, espacio or db.noticeGap or 8))
+end
+
+-- opacity of the whole row (its bar): the row's own value, or the general one
+function Notice.OpacidadFila(fila)
+    local valor = db.noticeAdvanced and fila.noticeAlpha or nil
+    return math.max(0.1, math.min(1, (valor or db.noticeAlpha or 100) / 100))
 end
 
 function Notice.AsignarFila(clave, identificador)
@@ -800,6 +859,7 @@ local function CoincideAura(entrada, aura)
         end
         for _, id in ipairs(entrada.ids or {}) do if identificador == id then return true end end
         for _, id in ipairs(entrada.ranks or {}) do if identificador == id then return true end end
+        for _, id in ipairs(entrada.auras or {}) do if identificador == id then return true end end
     end
     local nombre = aura.name
     if not issecret(nombre) and type(nombre) == "string" then
@@ -1264,6 +1324,7 @@ local function PrepararAcciones(shows)
 end
 
 local BLINK_PERIOD = 3.2
+local BLINK_MIN_ALPHA = 0.4   -- dimmest point of the blink of a missing buff (fixed, the default it always had)
 local function ActualizarOpacidad(icono, ahora, pulso)
     local aparicion = 1
     if icono.inicioAparicion then
@@ -1376,6 +1437,7 @@ local function Draw(shows)
         visual.fondo:SetShown(ns.noticeUnlocked and true or false)
         visual.etiqueta:SetShown(ns.noticeUnlocked and true or false)
         visual.marco:SetShown(#grupos[datos.id] > 0 or Notice.ModoDistribucion())
+        visual.marco:SetAlpha(Notice.OpacidadFila(datos))   -- (the edit handle ignores it and stays solid)
         if Notice.ActualizarSlotsEdicion then Notice.ActualizarSlotsEdicion(visual, datos, size, gap) end
     end
     for identificador, visual in pairs(filasVisuales) do
@@ -1442,7 +1504,6 @@ local function Draw(shows)
             f.tipId = s.tipId
             f.tipItem = s.tipItem
             f.tooltipHabilitado = Notice.Opcion(s.clave, "noticeTooltip")
-            f.opacidadMinima = Notice.Opcion(s.clave, "noticeMinAlpha")
             f.margenClic = math.min(4, gap / 2)
             local contadorNativo = s.kind == "active" and s.duracionEfecto and not s.remaining
             if not contadorNativo then
@@ -1487,7 +1548,7 @@ local function Draw(shows)
                 f:SetAlpha(1)
             end
             f:Show()
-            local minimo = math.max(0.05, math.min(1, (f.opacidadMinima or 40) / 100))
+            local minimo = BLINK_MIN_ALPHA
             local pulso = minimo + (1 - minimo) * (0.5 + 0.5 * math.cos(GetTime() * 2 * math.pi / BLINK_PERIOD))
             ActualizarOpacidad(f, GetTime(), pulso)
             if Notice.ModoDistribucion() and Notice.ActualizarSlotsEdicion then f:Hide() end
@@ -1507,11 +1568,11 @@ end
 -- All missing-buff icons blink together: one clock drives every icon, slowly
 local animador = CreateFrame("Frame", nil, UIParent)
 animador:SetScript("OnUpdate", function()
-    -- opacity swings between the chosen minimum (noticeMinAlpha) and 1; the clock is read and the wave computed once
+    -- opacity swings between BLINK_MIN_ALPHA and 1; the clock is read and the wave computed once
     local now = GetTime()
     local wave = 0.5 + 0.5 * math.cos(now * 2 * math.pi / BLINK_PERIOD)
     for _, f in ipairs(icons) do
-        local low = math.max(0.05, math.min(1, (f.opacidadMinima or db.noticeMinAlpha or 40) / 100))
+        local low = BLINK_MIN_ALPHA
         local a = low + (1 - low) * wave
         local actualizarClic = false
         local movimiento = f.desplazamiento
@@ -1753,6 +1814,9 @@ function Notice.Refresh()
         if e.custom then
             local aviso = AvisoPersonalizado(e, st, now, usable)
             if aviso then shows[#shows + 1] = aviso end
+        elseif e.situacion and not EnSituacion(e.situacion) then
+            -- out of the water a breathing buff is not missing: no icon and no sound
+            st.tipoVisible = nil
         else
         -- (careful: "usable and ReadBuff(...) or nil" would turn a definite "not there" (false) into nil)
         local read, aura = LeerEfectoRegistrado(e, st)
@@ -2067,7 +2131,7 @@ local function AddCustom(entry, filaDestino, slotDestino, reemplazar)
         local registro = RegistroBuffsClase()
         local beneficio = registro.identificadores[entry.id] or registro.nombres[entry.name]
         if beneficio then
-            db.noticeHidden[beneficio.key] = nil
+            Notice.OcultarBuff(beneficio, false)
             Notice.MoverIcono(beneficio.key, filaDestino, slotDestino, reemplazar)
             for indice = #db.noticeCustom, 1, -1 do
                 local agregado = db.noticeCustom[indice]
@@ -2289,7 +2353,7 @@ local function Sections()
         local agregado = db.noticeCustom[indice]
         local familia = agregado.kind == "spell" and registroBuffs.identificadores[agregado.id]
         if familia then
-            if not agregado.hidden then db.noticeHidden[familia.key] = nil end
+            if not agregado.hidden then Notice.OcultarBuff(familia, false) end
             local clave = agregado.kind .. ":" .. agregado.id
             if db.noticeAsignaciones[clave] and not db.noticeAsignaciones[familia.key] then
                 db.noticeAsignaciones[familia.key] = db.noticeAsignaciones[clave]
@@ -2301,8 +2365,8 @@ local function Sections()
     end
     for _, e in ipairs(Notice.ClassList()) do
         local cell = { icon = e.icon, name = e.label, spell = e.top, clave = e.key, remove = nil,
-            toggle = function() db.noticeHidden[e.key] = (not db.noticeHidden[e.key]) or nil end }
-        if not db.noticeHidden[e.key] then classShown[#classShown + 1] = cell end
+            toggle = function() Notice.OcultarBuff(e, not Notice.BuffOculto(e)) end }
+        if not Notice.BuffOculto(e) then classShown[#classShown + 1] = cell end
     end
     for index, c in ipairs(db.noticeCustom) do
         local categoria = c.kind == "spell" and categoriasActuales[c.id]
@@ -2671,15 +2735,15 @@ local function RowOptionDefs(editor)
             options = Elecciones({ L.ROW_HIDE_NEVER, L.ROW_HIDE_COMBAT, L.ROW_HIDE_OUT_OF_COMBAT, L.ROW_HIDE_ALWAYS }) },
         Opt { type = "slider", field = "noticeSize", label = L.BUFF_SIZE, min = 16, max = 96, step = 1, fmt = plain },
         Opt { type = "slider", field = "noticeGap", label = L.NOTICE_GAP, min = 4, max = 40, step = 1, fmt = plain },
-        Opt { type = "slider", field = "noticeMinAlpha", label = L.NOTICE_MIN_ALPHA, min = 10, max = 100, step = 5, fmt = pct,
-            tip = L.NOTICE_MIN_ALPHA_TIP },
+        Opt { type = "slider", field = "noticeAlpha", label = L.NOTICE_ALPHA, min = 10, max = 100, step = 5, fmt = pct,
+            tip = L.NOTICE_ALPHA_TIP },
         Opt { type = "slider", field = "expireSeconds", label = L.EXPIRE_SECONDS, min = 5, max = 300, step = 5, fmt = secs,
             tip = L.EXPIRE_SECONDS_TIP },
         Opt { type = "toggle", field = "countdownOn", default = true, label = L.COUNTDOWN_ON, tip = L.COUNTDOWN_ON_TIP },
         Opt { type = "toggle", field = "noticeTooltip", default = false, label = L.NOTICE_TOOLTIP, tip = L.NOTICE_TOOLTIP_TIP },
         Opt { type = "toggle", field = "noticeHideRested", default = false, label = L.NOTICE_REST, tip = L.NOTICE_REST_TIP },
         Opt { type = "toggle", field = "expireSound", default = false, label = L.ROW_SOUND, tip = L.ROW_SOUND_TIP },
-        Opt { type = "slider", field = "expireRepeat", label = L.EXPIRE_REPEAT, width = 360, min = 0, max = 10, step = 0.5,
+        Opt { type = "slider", field = "expireRepeat", label = L.EXPIRE_REPEAT, width = 360, min = 0, max = 30, step = 1,
             fmt = function(valor) return valor == 0 and L.ONCE or secs(valor) end, tip = L.EXPIRE_REPEAT_TIP },
         Opt { type = "dropdown", field = "expireSoundChoice", label = L.SOUND_CHOICE, width = 260, options = Sonidos, tip = L.SOUND_TEST,
             lead = function(padre)
@@ -3281,6 +3345,8 @@ SlashCmdList.BUFFBEACON = function(msg)
         elseif arg == "clear" then
             ML.Clear()
         end
+    elseif msg:match("^perf") then
+        ns.Perf(prefix, msg:match("^perf%s*(%d*)$"))
     elseif msg == "test" then
         ns.SetTest(not ns.testMode)
         for _, c in ipairs(controls) do c.refresh() end

@@ -13,7 +13,7 @@
 --       onExit  = function() end,            -- Edit Mode ended (optional)
 --   })
 --   VPBEditPanel:Refresh(key)                -- redraws the box after the addon changed its value
-local MINOR = 1
+local MINOR = 2
 local previous = _G.VPBEditPanel
 if previous and (previous.minor or 0) >= MINOR then return end
 
@@ -58,9 +58,37 @@ local function BuildRow(entry)
     entry.cb = cb
 end
 
--- where the panel goes: under the list of Edit Mode's own options, or beside the Edit Mode window
+-- Other addons (Plumber) put a panel of their own in the very same place, beside the Edit Mode window. It has no name, so
+-- it is found among the children of UIParent: a frame that keeps EditModeManagerFrame as its `owner`, the way Plumber's does.
+-- When it is shown, this panel goes right under it instead of on top of it.
+local vecino, ultimaBusqueda = nil, 0
+local function BuscarVecino()
+    if vecino then return vecino end
+    local ahora = GetTime()
+    if ahora - ultimaBusqueda < 1 then return nil end   -- (not found yet: looked for again once a second at most)
+    ultimaBusqueda = ahora
+    for _, hijo in ipairs({ UIParent:GetChildren() }) do
+        if hijo ~= lib.panel then
+            local correcto, dueno = pcall(function() return rawget(hijo, "owner") end)
+            if correcto and dueno ~= nil and dueno == EditModeManagerFrame then
+                vecino = hijo
+                return vecino
+            end
+        end
+    end
+    return nil
+end
+
+-- where the panel goes: under the list of Edit Mode's own options, or beside the Edit Mode window; under the other
+-- addon's panel when there is one shown in that same place
 local function Place()
     local panel = lib.panel
+    local otro = BuscarVecino()
+    if otro and otro:IsShown() and otro:GetTop() then
+        panel:ClearAllPoints()
+        panel:SetPoint("TOPLEFT", otro, "BOTTOMLEFT", 0, -4)
+        return EditModeManagerFrame and EditModeManagerFrame:IsShown() or false
+    end
     if EditModeManagerExpandedFrame and EditModeManagerExpandedFrame:IsShown() then
         local anchor = EditModeExpandedWarningFrame
         if not anchor or not anchor:IsShown() then anchor = EditModeManagerExpandedFrame end

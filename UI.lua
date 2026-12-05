@@ -107,8 +107,8 @@ local function Build()
             { type = "text", text = L.ROWS_DEFAULTS_NOTE, height = 44 },
             { type = "slider", key = "noticeSize", label = L.BUFF_SIZE, min = 16, max = 96, step = 1, fmt = plain },
             { type = "slider", key = "noticeGap", label = L.NOTICE_GAP, min = 4, max = 40, step = 1, fmt = plain },
-            { type = "slider", key = "noticeMinAlpha", label = L.NOTICE_MIN_ALPHA, min = 10, max = 100, step = 5,
-              fmt = "%d%%", tip = L.NOTICE_MIN_ALPHA_TIP },
+            { type = "slider", key = "noticeAlpha", label = L.NOTICE_ALPHA, min = 10, max = 100, step = 5,
+              fmt = "%d%%", tip = L.NOTICE_ALPHA_TIP },
           } } } },
         { key = "countdown", title = L.SEC_COUNTDOWN,
           sections = {
@@ -131,7 +131,7 @@ local function Build()
                     end)
                 end },
               { type = "slider", key = "soundVolume", label = L.SOUND_VOLUME, min = 0, max = 100, step = 5, fmt = "%d%%", tip = L.SOUND_VOLUME_TIP },
-              { type = "slider", key = "expireRepeat", label = L.EXPIRE_REPEAT, width = 360, min = 0, max = 10, step = 0.5,
+              { type = "slider", key = "expireRepeat", label = L.EXPIRE_REPEAT, width = 360, min = 0, max = 30, step = 1,
                 fmt = function(v) return v == 0 and L.ONCE or secs(v) end, tip = L.EXPIRE_REPEAT_TIP },
             } },
           } },
@@ -216,7 +216,11 @@ local function Build()
             local shade = missing and 0.6 or 1
             ic.tex:SetVertexColor(shade, shade, shade, 1)
             ic.num:SetLabel((expiring and d.countdownOn) and tostring(d.expireSeconds or 30) or "")
-            ic.alpha:SetToAlpha(math.max(0.1, math.min(1, (d.noticeMinAlpha or 40) / 100)))
+            ic.alpha:SetToAlpha(0.4)
+            local barra = math.max(0.1, math.min(1, (d.noticeAlpha or 100) / 100))
+            ic.tex:SetAlpha(barra)
+            ic.edge:SetAlpha(barra)
+            ic.num:SetAlpha(barra)
             if missing or (expiring and d.countdownOn) then
                 if not ic.ag:IsPlaying() then ic.ag:Play() end
             else

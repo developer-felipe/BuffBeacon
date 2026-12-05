@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.1.2] - 12-05-2026
+
+### Added
+
+- New class buffs: Thorns, paladin auras, Shadowform, Shadowguard, Touch of Weakness and Soul Link.
+- Situational buffs that only warn where they matter: Unending Breath and Water Breathing underwater, Water Walking while swimming.
+- Optional class buffs that only warn once placed in a row: Dampen and Amplify Magic, Shadow Protection, Fear Ward, Detect Invisibility, Demonic Sacrifice, Righteous Fury and Nature's Grasp.
+- `/bb perf [sec]` measures the addon's CPU and memory with the game's own addon profiler.
+
+### Changed
+
+- "Minimum opacity" is replaced by "Bar opacity", per row and in Appearance.
+- Row sound repeat goes up to 30 seconds, in 1-second steps.
+- The Edit Mode options panel moved to a new position, right under other panels placed beside the Edit Mode window.
+
 ## [0.1.1] - 11-30-2026
 
 ### Added
