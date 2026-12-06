@@ -13,7 +13,7 @@
 --       onExit  = function() end,            -- Edit Mode ended (optional)
 --   })
 --   VPBEditPanel:Refresh(key)                -- redraws the box after the addon changed its value
-local MINOR = 2
+local MINOR = 3
 local previous = _G.VPBEditPanel
 if previous and (previous.minor or 0) >= MINOR then return end
 
@@ -154,8 +154,25 @@ local function EnterEntry(entry)
     if entry.cb then entry.cb:SetChecked(entry.get()) end
 end
 
+-- Edit Mode opened in combat: the rows cannot be placed then (their click buttons are protected), so the panel waits and
+-- joins as soon as the fight ends, if Edit Mode is still open. Before, it was left out until Edit Mode was opened again.
+lib.eventos = lib.eventos or CreateFrame("Frame")
+lib.eventos:RegisterEvent("PLAYER_REGEN_ENABLED")
+lib.eventos:SetScript("OnEvent", function()
+    if not lib.pendiente then return end
+    lib.pendiente = false
+    if EditModeManagerFrame and EditModeManagerFrame.IsEditModeActive and EditModeManagerFrame:IsEditModeActive() then
+        lib:Enter()
+    end
+end)
+
 function lib:Enter()
-    if self.active or InCombatLockdown() or not EditModeManagerFrame then return end
+    if self.active or not EditModeManagerFrame then return end
+    if InCombatLockdown() then
+        self.pendiente = true
+        return
+    end
+    self.pendiente = false
     self.active = true
     BuildPanel()
     self:Layout()
@@ -165,6 +182,7 @@ function lib:Enter()
 end
 
 function lib:Exit()
+    self.pendiente = false
     if not self.active then return end
     self.active = false
     if self.panel then self.panel:Hide() end

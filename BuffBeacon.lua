@@ -28,6 +28,27 @@ local DEFAULTS = {
 local db
 local panel, categoryID, controls = nil, nil, {}
 
+-- View log, always on: what the addon decides to show and why (Edit Mode, the drawing mode, the icons shown, combat,
+-- actions the game blocked). Kept in db.diagnosticoVista (the last 300 lines) so it can be read after a /reload,
+-- without anyone having to describe what was on screen. A line equal to the previous one of the same kind is skipped.
+local VERSION_VISTA, MAX_VISTA = 1, 300
+local ultimoVista = {}
+function ns.Vista(tipo, detalle)
+    if not db then return end
+    detalle = detalle or ""
+    if ultimoVista[tipo] == detalle then return end
+    ultimoVista[tipo] = detalle
+    local registro = db.diagnosticoVista
+    if type(registro) ~= "table" or registro.version ~= VERSION_VISTA then
+        registro = { version = VERSION_VISTA, lineas = {} }
+        db.diagnosticoVista = registro
+    end
+    local lineas = registro.lineas
+    lineas[#lineas + 1] = ("%s %.3f %s%s: %s"):format(date("%H:%M:%S"), GetTime(), tipo,
+        InCombatLockdown() and " [combat]" or "", detalle)
+    while #lineas > MAX_VISTA do table.remove(lineas, 1) end
+end
+
 -- The option widgets call this when a value changes
 function ns.RefreshAll()
     if ns.Notice then ns.Notice.Refresh() end
@@ -791,6 +812,26 @@ local function LeerDatosAura(aura)
     return expiracion, aura
 end
 
+-- Does this aura instance still exist on the player? true / false / nil (cannot tell).
+-- DoesAuraHaveExpirationTime requires a valid aura instance and returns nothing when the instance is gone
+-- (RequiresValidUnitAuraInstance, FailureMode ReturnNothing, in Forever's UnitAuraDocumentation). It answers out
+-- of combat and in the seconds after it, while the rest of the data is still hidden, so a buff lost in combat
+-- shows as missing as soon as combat ends. In combat it cannot: measured 2026-12-05, every aura query (this one,
+-- GetAuraDataByAuraInstanceID, IsAuraFilteredOutByInstanceID, GetAuraDuration, GetAuraSlots) fails with
+-- "Auras cannot be accessed when secret while tainted", and UNIT_AURA only says that something was removed
+-- (removedAuraInstanceIDs comes as a secret), not what. Such an error is answered as nil: cannot tell.
+local function InstanciaExiste(identificador)
+    if not identificador or issecret(identificador) then return nil end
+    local consulta = C_UnitAuras and C_UnitAuras.DoesAuraHaveExpirationTime
+    if not consulta then return nil end
+    local correcto, valor = pcall(consulta, "player", identificador)
+    if not correcto then return nil end
+    if issecret(valor) or valor ~= nil then return true end
+    return false
+end
+Notice.InstanciaExiste = InstanciaExiste
+
+
 ReadBuff = function(names, hechizo, auraAnterior)
     if not (C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName) then return nil end
     local unknown = false
@@ -813,6 +854,9 @@ ReadBuff = function(names, hechizo, auraAnterior)
             if aura then return LeerDatosAura(aura) end
             if not Restringido() then return false end
         end
+        -- hidden data: the instance we last saw is gone, so the buff came off (a recast of our own clears
+        -- auraAnterior first, see UNIT_SPELLCAST_SUCCEEDED, so it is not mistaken for this)
+        if InstanciaExiste(auraAnterior) == false then return false end
     end
     -- Con datos restringidos, una consulta vacía no prueba nada.
     if unknown or Restringido() then return nil end
@@ -1593,6 +1637,7 @@ animador:SetScript("OnUpdate", function()
         if actualizarClic then SincronizarClic(f) else ActualizarBloqueo(f) end
     end
 end)
+ns.Envolver(animador, "OnUpdate", "animador")
 
 ---------------------------------------------------------------- the loop
 local function QuietHere(clave)
@@ -1771,18 +1816,26 @@ end
 function Notice.Refresh()
     if not db then return end
     if ML.active then ML.Count("refresh") end
-    if ns.editorWoWActivo and not ns.editorWoWMostrar then Draw({}) return end
+    if ns.editorWoWActivo and not ns.editorWoWMostrar then
+        ns.Vista("draw", "nothing: Edit Mode is on and its Buff Beacon box is off")
+        Draw({})
+        return
+    end
     if Notice.ModoDistribucion() and not ns.testMode then
         local vistaPrevia = {}
         for _, entrada in ipairs(entries) do
             vistaPrevia[#vistaPrevia + 1] = { kind = "missing", icon = entrada.icon,
                 tipId = entrada.top, tipItem = entrada.tipItem, custom = entrada.custom, clave = entrada.key }
         end
+        ns.Vista("draw", ("layout preview of %d icons (real state not shown): unlocked=%s cursor=%s dragging=%s editMode=%s")
+            :format(#vistaPrevia, tostring(ns.noticeUnlocked), tostring(ns.cursorActivo), tostring(ns.arrastreIconoActivo),
+            tostring(ns.editorWoWActivo)))
         Draw(vistaPrevia)
         return
     end
     if ns.testMode then
         -- fake icons so the look and position can be tried without any missing buff
+        ns.Vista("draw", "test icons")
         local first = entries[1]
         local icon = (first and first.icon) or SpellTexture(1243) or "Interface/Icons/INV_Misc_QuestionMark"
         local label = (first and first.label) or "Test"
@@ -1794,6 +1847,7 @@ function Notice.Refresh()
         return
     end
     if not db.noticeOn or #entries == 0 then
+        ns.Vista("draw", ("nothing: reminders %s, %d tracked"):format(db.noticeOn and "on" or "off", #entries))
         Draw({})
         return
     end
@@ -1835,7 +1889,7 @@ function Notice.Refresh()
         end
         local resumen = "lectura=" .. DatoDiagnostico(read) .. ",exp=" .. DatoDiagnostico(st.exp)
             .. ",aura=" .. DatoDiagnostico(st.auraEfecto) .. ",retirada=" .. DatoDiagnostico(st.auraRetirada)
-            .. ",combate=" .. tostring(InCombatLockdown()) .. ",restringido=" .. tostring(Restringido())
+            .. ",existe=" .. tostring(InstanciaExiste(st.auraEfecto)) .. ",combate=" .. tostring(InCombatLockdown()) .. ",restringido=" .. tostring(Restringido())
         if resumen ~= st.ultimoEstadoDiagnostico then
             st.ultimoEstadoDiagnostico = resumen
             RegistrarSeguimiento("ESTADO", e.top, nil, e.key .. ":" .. resumen)
@@ -1869,11 +1923,26 @@ function Notice.Refresh()
     end
     ProcesarSonidosFilas(now)
     local visibles = {}
-    for _, aviso in ipairs(shows) do if not QuietHere(aviso.clave) then visibles[#visibles + 1] = aviso end end
+    local resumen, callados = {}, {}
+    for _, aviso in ipairs(shows) do
+        if not QuietHere(aviso.clave) then
+            visibles[#visibles + 1] = aviso
+            resumen[#resumen + 1] = tostring(aviso.clave) .. "=" .. tostring(aviso.kind)
+        else
+            local motivo = (UnitIsDeadOrGhost and UnitIsDeadOrGhost("player")) and "dead"
+                or Notice.Opcion(aviso.clave, "habilitada") == false and "row off"
+                or (Notice.Opcion(aviso.clave, "noticeHideRested") and IsResting and IsResting()) and "resting"
+                or ("hide rule " .. tostring(Notice.Opcion(aviso.clave, "ocultarEn")))
+            callados[#callados + 1] = tostring(aviso.clave) .. "(" .. motivo .. ")"
+        end
+    end
+    ns.Vista("draw", ("real state: %d shown [%s]%s"):format(#visibles, table.concat(resumen, " "),
+        #callados > 0 and (" quiet here [" .. table.concat(callados, " ") .. "]") or ""))
     Draw(visibles)
 end
 
 function Notice.SetUnlocked(on, guardarEnEditor)
+    ns.Vista("unlocked", ("%s (editMode=%s)"):format(tostring(on and true or false), tostring(ns.editorWoWActivo)))
     ns.noticeUnlocked = on and true or false
     if ns.editorWoWActivo then
         ns.editorWoWMostrar = ns.noticeUnlocked
@@ -1889,7 +1958,7 @@ function Notice.Init()
     Notice.Rebuild()
     for i = 1, 12 do Icon(i) end   -- secure buttons must be made out of combat
     C_Timer.After(4, Notice.Rebuild)
-    C_Timer.NewTicker(0.5, Notice.Refresh)
+    C_Timer.NewTicker(0.5, function() ns.Medir("refresh (ticker)", Notice.Refresh) end)
     Notice.Refresh()
     RegistrarSeguimiento("INICIO", nil, nil, "Confirmación de buffs de clase")
     local lanzamientos = CreateFrame("Frame")
@@ -1903,13 +1972,14 @@ function Notice.Init()
         if evento == "UNIT_AURA" then
             Notice.ProcesarAuras(datos)
             Notice.Refresh()
-            local resumen = {}
+            local resumen = { "oculto=" .. tostring(issecret(datos) and true or false) }
             for _, entrada in ipairs(entries) do
                 if not entrada.custom then
                     local estado = state[entrada.key]
                     resumen[#resumen + 1] = entrada.key .. ":exp=" .. DatoDiagnostico(estado.exp)
                         .. ",aura=" .. DatoDiagnostico(estado.auraEfecto)
                         .. ",retirada=" .. DatoDiagnostico(estado.auraRetirada)
+                        .. ",existe=" .. tostring(InstanciaExiste(estado.auraEfecto))
                 end
             end
             RegistrarSeguimiento(evento, nil, nil, table.concat(resumen, ";"))
@@ -1953,12 +2023,17 @@ function Notice.Init()
                     estado.disponible = false
                     estado.esperaConfirmacion = GetTime() + 1
                     estado.esperaEfecto = estado.esperaConfirmacion
+                    -- the new effect is a new aura instance: the old one going away is not a loss
+                    estado.auraEfecto = nil
                 elseif entrada.soloPersonal or (mismaGuia and pendiente.propio) then
                     -- La aplicación está confirmada; la duración vendrá únicamente del aura.
                     estado.exp = math.huge
                     estado.esperaAura = GetTime() + 1
                     estado.auraRetirada = nil
                     estado.auraEvento = nil
+                    -- a recast replaces the aura instance: in combat the new one cannot be read, and the old
+                    -- one disappearing must not count as the buff coming off
+                    estado.auraEfecto = nil
                 end
                 pendientes[entrada.key] = nil
                 coincidencias[#coincidencias + 1] = entrada.key .. ":exp=" .. DatoDiagnostico(estado.exp)
@@ -1970,6 +2045,7 @@ function Notice.Init()
             C_Timer.After(0.1, Notice.Refresh)
         end
     end)
+    ns.Envolver(lanzamientos, "OnEvent", "lanzamientos")
     if Notice.InicializarModoEdicion then Notice.InicializarModoEdicion() end
 end
 end
@@ -3019,11 +3095,19 @@ function Notice.RefrescarCasillaEditor()
 end
 
 local function AplicarVistaEditor(mostrar)
+    ns.Vista("edit mode box", ("apply %s: Edit Mode window shown=%s, our panel shown=%s")
+        :format(tostring(mostrar), tostring(EditModeManagerFrame and EditModeManagerFrame:IsShown()),
+        tostring(VPBEditPanel and VPBEditPanel.panel and VPBEditPanel.panel:IsShown())))
     if ns.editorWoWMostrar ~= mostrar or ns.noticeUnlocked ~= mostrar then Notice.SetUnlocked(mostrar, false) end
 end
 
 local function EntrarEditor()
-    if not db or ns.editorWoWActivo or InCombatLockdown() then return end
+    if not db or ns.editorWoWActivo then return end
+    if InCombatLockdown() then
+        ns.Vista("edit mode", "enter ignored: in combat")
+        return
+    end
+    ns.Vista("edit mode", "enter")
     movimientoAnterior = ns.noticeUnlocked and true or false
     ns.editorWoWActivo = true
     if Notice.CancelarArrastre then Notice.CancelarArrastre() end
@@ -3032,6 +3116,7 @@ end
 
 local function SalirEditor()
     if not ns.editorWoWActivo then return end
+    ns.Vista("edit mode", "exit")
     ns.editorWoWActivo, ns.editorWoWMostrar = nil, nil
     Notice.SetUnlocked(movimientoAnterior or false)
     movimientoAnterior = nil
@@ -3322,6 +3407,22 @@ events:SetScript("OnEvent", function(_, event)
         ns.Notice.Refresh()
     end
 end)
+ns.Envolver(events, "OnEvent", "evento")
+
+-- (view log) combat, the game's own Edit Mode signals and the actions of this addon that the game blocked
+local vigilanteVista = CreateFrame("Frame")
+for _, evento in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
+    vigilanteVista:RegisterEvent(evento)
+end
+vigilanteVista:SetScript("OnEvent", function(_, evento, addon, funcion)
+    if evento == "PLAYER_REGEN_DISABLED" then ns.Vista("combat", "starts")
+    elseif evento == "PLAYER_REGEN_ENABLED" then ns.Vista("combat", "ends")
+    elseif addon == "BuffBeacon" then ns.Vista("blocked", evento .. " " .. tostring(funcion)) end
+end)
+if EventRegistry and EventRegistry.RegisterCallback then
+    EventRegistry:RegisterCallback("EditMode.Enter", function() ns.Vista("game edit mode", "enter") end, vigilanteVista)
+    EventRegistry:RegisterCallback("EditMode.Exit", function() ns.Vista("game edit mode", "exit") end, vigilanteVista)
+end
 
 SLASH_BUFFBEACON1 = "/bb"
 SLASH_BUFFBEACON2 = "/buffbeacon"

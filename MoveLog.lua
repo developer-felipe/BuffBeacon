@@ -146,6 +146,7 @@ watcher:SetScript("OnUpdate", function()
         Summary()
     end
 end)
+ns.Envolver(watcher, "OnUpdate", "movelog")
 
 function Log.On()
     if Log.active then return end

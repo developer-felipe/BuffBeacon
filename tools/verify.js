@@ -17,7 +17,7 @@ const files = toc.split(/\r?\n/).filter(l => l && !l.startsWith("#") && l.trim()
     .map(l => l.trim().replace(/\\/g, "/")).filter(f => !f.startsWith("Libs/"));
 
 // what the game provides and the addon may read (Lua itself and the WoW API), plus the globals the addon owns
-const KNOWN = new Set(`BreakUpLargeNumbers C_AddOnProfiler GetAddOnMemoryUsage UpdateAddOnMemoryUsage IsSubmerged IsSwimming C_AddOns C_CurveUtil C_Item C_MountJournal C_Spell C_SpellBook C_Texture C_Timer
+const KNOWN = new Set(`BreakUpLargeNumbers C_AddOnProfiler GetAddOnMemoryUsage UpdateAddOnMemoryUsage GetNumGroupMembers IsInInstance VPB_PERF_ADDONS debugprofilestop collectgarbage select IsSubmerged IsSwimming C_AddOns C_CurveUtil C_Item C_MountJournal C_Spell C_SpellBook C_Texture C_Timer
 C_UnitAuras CopyTable CreateColor CreateFrame EditModeExpandedWarningFrame EditModeManagerExpandedFrame EditModeManagerFrame
 Enum EventRegistry GameTooltip GameTooltip_Hide GetAddOnMetadata GetCVar GetLocale GetNumSpellTabs GetSpellBookItemName
 GetSpellTabInfo GetTime InCombatLockdown IsInGroup IsPlayerSpell IsShiftKeyDown IsSpellKnown MinimalSliderWithSteppersMixin
