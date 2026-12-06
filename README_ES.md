@@ -2,7 +2,7 @@
 
 ![WoW Forever](https://img.shields.io/badge/WoW-Forever-c79c6e)
 ![Interface](https://img.shields.io/badge/interface-16001-blue)
-![Version](https://img.shields.io/badge/version-0.1.2-brightgreen)
+![Version](https://img.shields.io/badge/version-0.1.3-brightgreen)
 
 Buff Beacon te recuerda los buffs de clase faltantes o por vencer en WoW Forever, con iconos, cuenta regresiva y alertas sonoras opcionales. También permite seguir hechizos, raciales y objetos en filas que colocas donde quieras en la pantalla.
 

@@ -2,7 +2,7 @@
 
 ![WoW Forever](https://img.shields.io/badge/WoW-Forever-c79c6e)
 ![Interface](https://img.shields.io/badge/interface-16001-blue)
-![Version](https://img.shields.io/badge/version-0.1.2-brightgreen)
+![Version](https://img.shields.io/badge/version-0.1.3-brightgreen)
 
 Buff Beacon reminds you of missing or expiring class buffs in WoW Forever, with icons, countdowns and optional sound alerts. It also tracks spells, racials and items in rows you place anywhere on the screen.
 

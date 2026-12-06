@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.1.3] - 12-05-2026
+
+### Changed
+
+- Edit Mode opened during combat now shows the rows and the options panel as soon as combat ends, without reopening it.
+- A buff lost during combat shows as missing right when combat ends, about 2 seconds sooner than before.
+- `/bb perf` breaks the addon's time down by part.
+
 ## [0.1.2] - 12-05-2026
 
 ### Added
